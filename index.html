@@ -1,0 +1,472 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stickman RPG</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#101522;color:white;
+ font-family:Arial,sans-serif;
+ display:flex;justify-content:center;min-height:100vh;
+ padding:20px;
+}
+.game{width:100%;max-width:1000px}
+header{text-align:center;margin-bottom:15px}
+header h1{letter-spacing:5px;margin:5px;color:#f5d477}
+header p{color:#8f9bb1;font-size:12px}
+.panel{
+ background:#1a2334;border:1px solid #303e55;
+ border-radius:12px;padding:14px;margin-bottom:12px;
+}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{font-size:12px;color:#9eacc3}
+.stat strong{display:block;color:white;font-size:16px;margin-top:5px}
+.meter{height:9px;background:#30394b;border-radius:10px;overflow:hidden;margin-top:7px}
+.meter span{display:block;height:100%;transition:width .2s}
+#hp{background:#ef5367}
+#xp{background:#5aabff}
+#canvas{
+ width:100%;display:block;border-radius:10px;
+ border:1px solid #394761;background:#172738;
+ image-rendering:auto;
+}
+.bottom{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+h3{font-size:13px;color:#f5d477;margin:0 0 10px}
+#log{height:105px;overflow:auto;font-size:12px;line-height:1.8;color:#bac6d8}
+button{
+ background:#293c57;color:white;border:1px solid #465a77;
+ padding:11px 15px;border-radius:8px;cursor:pointer;
+ font-weight:bold;margin:3px;
+}
+button:hover{background:#3d587e}
+.controls{text-align:center;margin-top:12px;color:#9baac0;font-size:12px;line-height:2}
+#message{color:#f5d477;font-weight:bold;text-align:center;min-height:20px;margin-top:10px}
+@media(max-width:600px){
+ .stats{grid-template-columns:repeat(2,1fr)}
+ .bottom{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="game">
+<header>
+<h1>STICKMAN RPG</h1>
+<p>THE LOST KINGDOM • ADVENTURE BEGINS</p>
+</header>
+
+<div class="panel">
+ <div class="stats">
+  <div class="stat">HERO <strong id="level">LEVEL 1</strong></div>
+  <div class="stat">HEALTH <strong id="healthText">100 / 100</strong>
+   <div class="meter"><span id="hp" style="width:100%"></span></div>
+  </div>
+  <div class="stat">EXPERIENCE <strong id="xpText">0 / 50</strong>
+   <div class="meter"><span id="xp" style="width:0%"></span></div>
+  </div>
+  <div class="stat">GOLD <strong id="gold">0</strong></div>
+  <div class="stat">ATTACK <strong id="attack">10</strong></div>
+  <div class="stat">POTIONS <strong id="potions">3</strong></div>
+ </div>
+</div>
+
+<canvas id="world" width="900" height="500"></canvas>
+<div id="message">Welcome, adventurer! Explore the kingdom.</div>
+
+<div class="bottom">
+ <div class="panel">
+  <h3>ADVENTURE LOG</h3>
+  <div id="log">Your journey begins...<br></div>
+ </div>
+ <div class="panel">
+  <h3>CHARACTER ACTIONS</h3>
+  <button onclick="drinkPotion()">Use Potion [H]</button>
+  <button onclick="attackEnemy()">Attack [J]</button>
+  <button onclick="interact()">Interact [E]</button>
+  <button onclick="saveGame()">Save Game</button>
+  <button onclick="loadGame()">Load Game</button>
+ </div>
+</div>
+<div class="controls">
+ MOVE: W A S D / ARROW KEYS &nbsp; • &nbsp;
+ ATTACK: J &nbsp; • &nbsp; POTION: H &nbsp; • &nbsp; INTERACT: E
+<br>
+Defeat monsters, collect gold, gain XP and discover the kingdom!
+</div>
+</div>
+
+<script>
+const canvas=document.getElementById("world");
+const ctx=canvas.getContext("2d");
+const W=900,H=500;
+
+let hero={
+ x:140,y:250,hp:100,maxHp:100,
+ level:1,xp:0,nextXp:50,gold:0,
+ attack:10,potions:3,dir:1
+};
+
+let keys={};
+let enemies=[];
+let particles=[];
+let attackTimer=0;
+let invincible=0;
+let gameOver=false;
+let questDone=false;
+
+const npc={x:440,y:230};
+
+function log(msg){
+ const el=document.getElementById("log");
+ el.innerHTML=msg+"<br>"+el.innerHTML;
+}
+
+function message(msg){
+ document.getElementById("message").textContent=msg;
+}
+
+function spawnEnemy(x,y){
+ enemies.push({
+  x,y,hp:35,maxHp:35,speed:1.05,
+  attack:7,hitCooldown:0,alive:true
+ });
+}
+
+spawnEnemy(650,160);
+spawnEnemy(740,320);
+spawnEnemy(580,360);
+
+function updateUI(){
+ document.getElementById("level").textContent="LEVEL "+hero.level;
+ document.getElementById("healthText").textContent=
+  hero.hp+" / "+hero.maxHp;
+ document.getElementById("hp").style.width=
+  hero.hp/hero.maxHp*100+"%";
+ document.getElementById("xpText").textContent=
+  hero.xp+" / "+hero.nextXp;
+ document.getElementById("xp").style.width=
+  hero.xp/hero.nextXp*100+"%";
+ document.getElementById("gold").textContent=hero.gold;
+ document.getElementById("attack").textContent=hero.attack;
+ document.getElementById("potions").textContent=hero.potions;
+}
+
+function gainXP(amount){
+ hero.xp+=amount;
+ while(hero.xp>=hero.nextXp){
+  hero.xp-=hero.nextXp;
+  hero.level++;
+  hero.nextXp=Math.floor(hero.nextXp*1.5);
+  hero.maxHp+=20;
+  hero.hp=hero.maxHp;
+  hero.attack+=5;
+  log("LEVEL UP! You reached level "+hero.level+"!");
+  message("LEVEL UP! Your hero has become stronger!");
+ }
+ updateUI();
+}
+
+function attackEnemy(){
+ if(gameOver||attackTimer>0)return;
+ attackTimer=14;
+
+ let target=enemies.find(e=>e.alive&&
+  Math.hypot(e.x-hero.x,e.y-hero.y)<75&&
+  (e.x-hero.x)*hero.dir>-12);
+
+ if(target){
+  target.hp-=hero.attack;
+  particles.push({x:target.x,y:target.y-25,life:20,text:"-"+hero.attack});
+  log("You hit a slime for "+hero.attack+" damage!");
+
+  if(target.hp<=0){
+   target.alive=false;
+   hero.gold+=10;
+   gainXP(25);
+   log("Slime defeated! +10 Gold and +25 XP.");
+   message("Enemy defeated! +10 GOLD");
+  }
+ }else{
+  message("No enemy close enough!");
+ }
+ updateUI();
+}
+
+function drinkPotion(){
+ if(hero.potions<=0){message("You have no potions!");return}
+ if(hero.hp===hero.maxHp){message("Your health is already full!");return}
+ hero.potions--;
+ hero.hp=Math.min(hero.maxHp,hero.hp+40);
+ log("You used a potion and restored your health.");
+ message("Potion used! +40 HP");
+ updateUI();
+}
+
+function interact(){
+ if(Math.hypot(hero.x-npc.x,hero.y-npc.y)>65){
+  message("Get closer to the village elder!");
+  return;
+ }
+ if(!questDone){
+  questDone=true;
+  log("Village Elder: Please defeat the monsters threatening our kingdom!");
+  message("QUEST STARTED: Defeat all three slimes!");
+ }else{
+  let remaining=enemies.filter(e=>e.alive).length;
+  if(remaining===0){
+   message("Elder: Thank you, hero! The kingdom is safe!");
+   if(!hero.rewarded){
+    hero.gold+=50;
+    hero.rewarded=true;
+    log("QUEST COMPLETE! Reward: 50 Gold!");
+    updateUI();
+   }
+  }else{
+   message("Elder: There are still "+remaining+" monsters left!");
+  }
+ }
+}
+
+function saveGame(){
+ localStorage.setItem("stickmanRPG",JSON.stringify({
+  hero,questDone,enemies
+ }));
+ message("Game saved!");
+}
+
+function loadGame(){
+ let data=localStorage.getItem("stickmanRPG");
+ if(!data){message("No saved game found!");return}
+ try{
+  let d=JSON.parse(data);
+  hero=d.hero;
+  questDone=d.questDone;
+  enemies=d.enemies;
+  gameOver=hero.hp<=0;
+  updateUI();
+  message("Game loaded!");
+ }catch(e){message("Save file could not be loaded.");}
+}
+
+document.addEventListener("keydown",e=>{
+ let k=e.key.toLowerCase();
+ if([" ","arrowup","arrowdown","arrowleft","arrowright"].includes(k))
+  e.preventDefault();
+ keys[k]=true;
+ if(e.repeat)return;
+ if(k==="j")attackEnemy();
+ if(k==="h")drinkPotion();
+ if(k==="e")interact();
+ if(k==="r"&&gameOver)location.reload();
+});
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+function line(x1,y1,x2,y2,color,width=5){
+ ctx.strokeStyle=color;
+ ctx.lineWidth=width;
+ ctx.lineCap="round";
+ ctx.beginPath();
+ ctx.moveTo(x1,y1);
+ ctx.lineTo(x2,y2);
+ ctx.stroke();
+}
+
+function drawStickman(x,y,color,dir,action=false){
+ // Shadow
+ ctx.fillStyle="#0004";
+ ctx.beginPath();
+ ctx.ellipse(x,y+5,18,5,0,0,Math.PI*2);
+ ctx.fill();
+
+ // Head
+ ctx.strokeStyle=color;
+ ctx.lineWidth=4;
+ ctx.beginPath();
+ ctx.arc(x,y-45,10,0,Math.PI*2);
+ ctx.stroke();
+
+ // Body
+ line(x,y-35,x,y-10,color,5);
+
+ // Legs
+ line(x,y-10,x-10,y+3,color,5);
+ line(x,y-10,x+10,y+3,color,5);
+
+ // Arms
+ if(action){
+  line(x,y-29,x+dir*25,y-32,color,5);
+  line(x,y-29,x-dir*10,y-14,color,5);
+ }else{
+  line(x,y-29,x-dir*15,y-17,color,5);
+  line(x,y-29,x+dir*15,y-17,color,5);
+ }
+}
+
+function drawWorld(){
+ ctx.clearRect(0,0,W,H);
+
+ // Sky and grass
+ let g=ctx.createLinearGradient(0,0,0,H);
+ g.addColorStop(0,"#21374a");
+ g.addColorStop(1,"#294d3b");
+ ctx.fillStyle=g;
+ ctx.fillRect(0,0,W,H);
+
+ // Grass patches
+ for(let i=0;i<70;i++){
+  let x=(i*137)%W;
+  let y=(i*79)%H;
+  ctx.fillStyle="#ffffff0b";
+  ctx.fillRect(x,y,20,3);
+ }
+
+ // Paths
+ ctx.fillStyle="#a18a62";
+ ctx.fillRect(0,218,W,65);
+ ctx.fillRect(400,0,70,H);
+ ctx.fillStyle="#b5a077";
+ ctx.fillRect(0,245,W,2);
+ ctx.fillRect(433,0,2,H);
+
+ // Trees
+ for(let i=0;i<16;i++){
+  let x=(i*173+45)%W;
+  let y=i%2===0?75:420;
+  if(Math.abs(x-hero.x)<35&&Math.abs(y-hero.y)<35)continue;
+  ctx.fillStyle="#533c2d";
+  ctx.fillRect(x-5,y,10,25);
+  ctx.fillStyle="#315f43";
+  ctx.beginPath();
+  ctx.arc(x,y-5,20,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle="#467c50";
+  ctx.beginPath();
+  ctx.arc(x-8,y-12,10,0,Math.PI*2);
+  ctx.fill();
+ }
+
+ // Village house
+ ctx.fillStyle="#b78c61";
+ ctx.fillRect(350,55,90,65);
+ ctx.fillStyle="#70463e";
+ ctx.beginPath();
+ ctx.moveTo(340,55);ctx.lineTo(395,15);
+ ctx.lineTo(450,55);ctx.closePath();ctx.fill();
+ ctx.fillStyle="#493d39";
+ ctx.fillRect(385,82,20,38);
+
+ // NPC
+ drawStickman(npc.x,npc.y,"#ffda75",1);
+ ctx.fillStyle="white";
+ ctx.font="12px Arial";
+ ctx.textAlign="center";
+ ctx.fillText("VILLAGE ELDER",npc.x,npc.y-70);
+
+ // Enemies
+ enemies.forEach(e=>{
+  if(!e.alive)return;
+  ctx.fillStyle="#a5e35a";
+  ctx.beginPath();
+  ctx.arc(e.x,e.y-13,15,Math.PI,0);
+  ctx.lineTo(e.x+15,e.y);
+  ctx.lineTo(e.x-15,e.y);
+  ctx.fill();
+  ctx.fillStyle="#26352b";
+  ctx.fillRect(e.x-6,e.y-17,3,3);
+  ctx.fillRect(e.x+4,e.y-17,3,3);
+  ctx.fillStyle="#161b22";
+  ctx.fillRect(e.x-18,e.y-35,36,5);
+  ctx.fillStyle="#e85d5d";
+  ctx.fillRect(e.x-18,e.y-35,36*Math.max(0,e.hp/e.maxHp),5);
+ });
+
+ // Hero
+ drawStickman(hero.x,hero.y,"#54baff",hero.dir,attackTimer>5);
+
+ // Hero name
+ ctx.fillStyle="white";
+ ctx.font="12px Arial";
+ ctx.textAlign="center";
+ ctx.fillText("HERO",hero.x,hero.y-66);
+
+ // Attack effect
+ if(attackTimer>5){
+  ctx.strokeStyle="#ffe27b";
+  ctx.lineWidth=4;
+  ctx.beginPath();
+  ctx.arc(hero.x+hero.dir*25,hero.y-30,20,-1,1);
+  ctx.stroke();
+ }
+
+ particles.forEach(p=>{
+  ctx.fillStyle="#ffe27b";
+  ctx.font="bold 18px Arial";
+  ctx.fillText(p.text,p.x,p.y);
+  p.y-=1;
+  p.life--;
+ });
+ particles=particles.filter(p=>p.life>0);
+
+ // Quest indicator
+ if(!questDone){
+  ctx.fillStyle="#ffda75";
+  ctx.font="bold 16px Arial";
+  ctx.fillText("!",npc.x,npc.y-82);
+ }
+}
+
+function update(){
+ if(!gameOver){
+  let dx=0,dy=0;
+  if(keys.a||keys.arrowleft)dx--;
+  if(keys.d||keys.arrowright)dx++;
+  if(keys.w||keys.arrowup)dy--;
+  if(keys.s||keys.arrowdown)dy++;
+
+  if(dx||dy){
+   let length=Math.hypot(dx,dy);
+   hero.x+=dx/length*3;
+   hero.y+=dy/length*3;
+   if(dx)hero.dir=dx>0?1:-1;
+  }
+
+  hero.x=Math.max(15,Math.min(885,hero.x));
+  hero.y=Math.max(15,Math.min(480,hero.y));
+
+  if(attackTimer>0)attackTimer--;
+  if(invincible>0)invincible--;
+
+  enemies.forEach(e=>{
+   if(!e.alive)return;
+   let distance=Math.hypot(hero.x-e.x,hero.y-e.y);
+   if(distance<140&&distance>25){
+    e.x+=(hero.x-e.x)/distance*e.speed;
+    e.y+=(hero.y-e.y)/distance*e.speed;
+   }
+   if(distance<28&&e.hitCooldown<=0){
+    if(invincible<=0){
+     hero.hp=Math.max(0,hero.hp-e.attack);
+     invincible=35;
+     log("A slime hit you! -"+e.attack+" HP");
+     updateUI();
+    }
+    e.hitCooldown=65;
+    if(hero.hp<=0){
+     gameOver=true;
+     message("YOU HAVE FALLEN! Press R to restart.");
+    }
+   }
+   if(e.hitCooldown>0)e.hitCooldown--;
+  });
+ }
+ drawWorld();
+ requestAnimationFrame(update);
+}
+
+update();
+updateUI();
+</script>
+</body>
+</html>
